@@ -1,4 +1,4 @@
-/* ========== 悦的photo · 画廊与翻页逻辑 ========== */
+/* ========== 悦的photo · 亮色自动放映（跨相册连续切换） ========== */
 (function () {
   "use strict";
 
@@ -8,188 +8,215 @@
     endfield: "终末地",
     zzz: "绝区零"
   };
+  // 相册顺序（自动放映与跨相册循环依此顺序）
+  var ALBUM_ORDER = ["screenshots", "endfield", "zzz"];
 
-  var currentAlbum = "screenshots";
-  var currentIndex = 0; // 当前灯箱图片在相册中的序号
+  var currentIndex = 0;          // 在合并序列中的位置
+  var INTERVAL = 4000;          // 自动翻页间隔(ms)
 
   var $ = function (id) { return document.getElementById(id); };
-
-  // ---- DOM 引用 ----
-  var grid = $("grid");
   var tabs = $("tabs");
+  var thumbs = $("thumbs");
   var totalCount = $("total-count");
-  var heroStats = $("hero-stats");
+  var stage = $("stage");
+  var stageImg = $("st-img");
+  var stPrev = $("st-prev");
+  var stNext = $("st-next");
+  var stIndex = $("st-index");
+  var stTotal = $("st-total");
+  var stCaption = $("st-caption");
+  var progressBar = $("progress-bar");
+  var btnToggle = $("btn-toggle");
 
-  var lightbox = $("lightbox");
-  var lbImg = $("lb-img");
-  var lbPrev = $("lb-prev");
-  var lbNext = $("lb-next");
-  var lbClose = $("lb-close");
-  var lbBackdrop = $("lb-backdrop");
-  var lbIndex = $("lb-index");
-  var lbTotal = $("lb-total");
-  var lbCaption = $("lb-caption");
+  var timer = null;
+  var progressAnim = null;
+  var playing = true;
+  var hovered = false;
 
-  // ---- 统计总数 & 渲染 hero stats / tab 计数 ----
+  // ---- 构建跨相册合并序列 ----
+  // SEQ = [{album, idx, photo}, ...] 依 ALBUM_ORDER 顺序拼接
+  var SEQ = [];
+  ALBUM_ORDER.forEach(function (aid) {
+    var list = DATA.albums[aid] || [];
+    list.forEach(function (p, i) {
+      SEQ.push({ album: aid, idx: i, photo: p });
+    });
+  });
+
+  // ---- 统计：tab 计数 + 总数 ----
   function renderStats() {
-    var total = 0;
-    var names = [];
     Object.keys(ALBUM_TITLES).forEach(function (aid) {
       var list = DATA.albums[aid] || [];
       var el = document.querySelector('[data-count="' + aid + '"]');
       if (el) el.textContent = list.length;
-      total += list.length;
-      names.push('<span class="hero-stat"><b>' + list.length + '</b> 张 ' + ALBUM_TITLES[aid] + '</span>');
     });
-    if (totalCount) totalCount.textContent = total;
-    if (heroStats) heroStats.innerHTML = names.join("");
+    if (totalCount) totalCount.textContent = SEQ.length;
   }
 
-  // ---- 渲染网格 ----
-  function renderGrid(albumId) {
+  // ---- 缩略图条：渲染当前相册（点击可跳到该图） ----
+  function renderThumbs(albumId) {
     var list = DATA.albums[albumId] || [];
     var html = "";
     list.forEach(function (p, i) {
-      html += '<figure class="card" data-idx="' + i + '" data-album="' + albumId + '" ' +
-        'style="animation-delay:' + (i * 40) + 'ms">' +
+      html += '<figure class="thumb" data-album="' + albumId + '" data-idx="' + i + '">' +
         '<img src="' + p.thumb + '" loading="lazy" decoding="async" alt="' + ALBUM_TITLES[albumId] + ' #' + (i + 1) + '">' +
-        '<span class="card-no">#' + (i + 1) + '</span>' +
         '</figure>';
     });
-    grid.innerHTML = html || '<p style="color:var(--muted);grid-column:1/-1;text-align:center;padding:60px">暂无图片</p>';
+    thumbs.innerHTML = html || '<span style="color:var(--muted)">暂无图片</span>';
   }
 
-  // ---- 相册切换 ----
-  function switchAlbum(albumId) {
-    currentAlbum = albumId;
-    // 更新 tab 激活态
-    var tabsBtns = tabs.querySelectorAll(".tab");
-    tabsBtns.forEach(function (b) {
-      b.classList.toggle("active", b.getAttribute("data-album") === albumId);
+  function updateThumbActive() {
+    var cur = SEQ[currentIndex];
+    if (!cur) return;
+    var items = thumbs.querySelectorAll(".thumb");
+    items.forEach(function (t) {
+      var match = (t.getAttribute("data-album") === cur.album &&
+                   parseInt(t.getAttribute("data-idx"), 10) === cur.idx);
+      t.classList.toggle("active", match);
     });
-    renderGrid(albumId);
-    // 滚动到网格顶部
-    var top = grid.getBoundingClientRect().top + window.pageYOffset - 90;
-    window.scrollTo({ top: top, behavior: "smooth" });
-  }
-
-  // ===== 灯箱翻页 =====
-  function openLightbox(albumId, idx) {
-    currentAlbum = albumId;
-    currentIndex = idx;
-    var list = DATA.albums[albumId] || [];
-    lbTotal.textContent = list.length;
-    updateLightbox(true);
-    lightbox.hidden = false;
-    document.body.style.overflow = "hidden";
-  }
-
-  function closeLightbox() {
-    lightbox.hidden = true;
-    document.body.style.overflow = "";
-    lbImg.src = "";
-  }
-
-  // 切换图片：带淡出/淡入过渡
-  function showPhoto(idx, direction) {
-    var list = DATA.albums[currentAlbum] || [];
-    if (!list.length) return;
-    currentIndex = (idx + list.length) % list.length; // 循环
-    var p = list[currentIndex];
-
-    // 过渡：淡出
-    lbImg.classList.add("swap");
-    var wait = window.setTimeout(function () {
-      window.clearTimeout(wait);
-      lbImg.classList.remove("loading");
-      lbImg.src = p.full;
-      lbImg.alt = ALBUM_TITLES[currentAlbum] + " #" + (currentIndex + 1);
-      lbIndex.textContent = currentIndex + 1;
-      lbCaption.textContent = (p.caption || ALBUM_TITLES[currentAlbum]) + " · " + (currentIndex + 1) + "/" + list.length;
-      // 图片加载完成后淡入
-      var onload = function () {
-        lbImg.classList.remove("swap");
-        lbImg.removeEventListener("load", onload);
-      };
-      lbImg.addEventListener("load", onload);
-      // 若已缓存，load 可能不触发，兜底
-      if (lbImg.complete && lbImg.naturalWidth) onload();
-
-      updateNavState();
-      preloadNext();
-    }, 200);
-  }
-
-  function updateLightbox(skipAnim) {
-    var list = DATA.albums[currentAlbum] || [];
-    if (!list.length) return;
-    if (skipAnim) {
-      var p = list[currentIndex];
-      lbImg.classList.remove("swap");
-      lbImg.src = p.full;
-      lbImg.alt = ALBUM_TITLES[currentAlbum] + " #" + (currentIndex + 1);
-      lbIndex.textContent = currentIndex + 1;
-      lbCaption.textContent = (p.caption || ALBUM_TITLES[currentAlbum]) + " · " + (currentIndex + 1) + "/" + list.length;
-      updateNavState();
-      preloadNext();
+    var act = thumbs.querySelector(".thumb.active");
+    if (act) {
+      var r = act.getBoundingClientRect();
+      var pr = thumbs.getBoundingClientRect();
+      if (r.left < pr.left + 8 || r.right > pr.right - 8) {
+        act.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+      }
     }
   }
 
-  // 循环模式下按钮始终可用，但仍可禁用单张场景
-  function updateNavState() {
-    var list = DATA.albums[currentAlbum] || [];
-    lbPrev.disabled = list.length <= 1;
-    lbNext.disabled = list.length <= 1;
+  // ---- 当前相册高亮 tab ----
+  function updateActiveTab(albumId) {
+    tabs.querySelectorAll(".tab").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-album") === albumId);
+    });
   }
 
-  // 预加载下一张，让翻页更流畅
-  function preloadNext() {
-    var list = DATA.albums[currentAlbum] || [];
-    if (list.length < 2) return;
-    var next = list[(currentIndex + 1) % list.length];
-    var pre = new Image();
-    pre.src = next.full;
+  // ---- 显示某张图（带淡入淡出） ----
+  function showPhoto(seqIdx, immediate) {
+    if (!SEQ.length) return;
+    if (seqIdx >= SEQ.length) seqIdx = 0;
+    if (seqIdx < 0) seqIdx = SEQ.length - 1;
+    currentIndex = seqIdx;
+    var item = SEQ[seqIdx];
+    var p = item.photo;
+
+    // 若跨入新相册，刷新缩略图条与 tab 高亮
+    var prevThumbAlbum = thumbs.getAttribute("data-cur-album");
+    if (prevThumbAlbum !== item.album) {
+      renderThumbs(item.album);
+      thumbs.setAttribute("data-cur-album", item.album);
+    }
+    updateActiveTab(item.album);
+
+    var apply = function () {
+      stageImg.src = p.full;
+      stageImg.alt = ALBUM_TITLES[item.album] + " #" + (item.idx + 1);
+      stIndex.textContent = seqIdx + 1;
+      stTotal.textContent = SEQ.length;
+      stCaption.textContent = ALBUM_TITLES[item.album] + " · " + (p.caption || ("#" + (item.idx + 1)));
+      updateThumbActive();
+      var onload = function () {
+        stageImg.classList.remove("swap");
+        stageImg.removeEventListener("load", onload);
+      };
+      stageImg.addEventListener("load", onload);
+      if (stageImg.complete && stageImg.naturalWidth) onload();
+      preload(seqIdx + 1);
+    };
+
+    if (immediate) {
+      stageImg.classList.remove("swap");
+      apply();
+    } else {
+      stageImg.classList.add("swap");
+      setTimeout(apply, 250);
+    }
+    restartTimer();
   }
 
-  function next() { showPhoto(currentIndex + 1, 1); }
-  function prev() { showPhoto(currentIndex - 1, -1); }
+  function preload(seqIdx) {
+    if (!SEQ.length) return;
+    var p = SEQ[seqIdx % SEQ.length].photo;
+    var im = new Image();
+    im.src = p.full;
+  }
 
-  // ---- 事件绑定 ----
+  function next() { showPhoto(currentIndex + 1); }
+  function prev() { showPhoto(currentIndex - 1); }
+
+  // ---- 自动翻页计时器 + 进度条 ----
+  function restartTimer() {
+    stopTimer();
+    if (!playing) return;
+    var start = null;
+    progressBar.style.width = "0%";
+    progressAnim = requestAnimationFrame(function step(ts) {
+      if (start === null) start = ts;
+      var ratio = Math.min(1, (ts - start) / INTERVAL);
+      progressBar.style.width = (ratio * 100) + "%";
+      if (ratio < 1) progressAnim = requestAnimationFrame(step);
+    });
+    timer = setTimeout(function () {
+      if (!hovered) next();
+      else restartTimer();
+    }, INTERVAL);
+  }
+  function stopTimer() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (progressAnim) { cancelAnimationFrame(progressAnim); progressAnim = null; }
+    progressBar.style.width = "0%";
+  }
+
+  // ---- 点击相册 tab：直接跳到该相册第一张（并入连续序列） ----
+  function jumpToAlbum(albumId) {
+    var pos = -1;
+    for (var i = 0; i < SEQ.length; i++) {
+      if (SEQ[i].album === albumId) { pos = i; break; }
+    }
+    if (pos >= 0) showPhoto(pos);
+  }
+
+  function setPlaying(v) {
+    playing = v;
+    btnToggle.setAttribute("aria-pressed", String(v));
+    btnToggle.textContent = v ? "⏸ 暂停" : "▶ 播放";
+    if (v) restartTimer(); else stopTimer();
+  }
+
+  // ---- 事件 ----
   tabs.addEventListener("click", function (e) {
     var b = e.target.closest(".tab");
-    if (b) switchAlbum(b.getAttribute("data-album"));
+    if (b) jumpToAlbum(b.getAttribute("data-album"));
   });
-
-  grid.addEventListener("click", function (e) {
-    var card = e.target.closest(".card");
-    if (card) openLightbox(card.getAttribute("data-album"), parseInt(card.getAttribute("data-idx"), 10));
+  thumbs.addEventListener("click", function (e) {
+    var t = e.target.closest(".thumb");
+    if (!t) return;
+    var aid = t.getAttribute("data-album");
+    var idx = parseInt(t.getAttribute("data-idx"), 10);
+    // 找到合并序列中对应位置
+    for (var i = 0; i < SEQ.length; i++) {
+      if (SEQ[i].album === aid && SEQ[i].idx === idx) { showPhoto(i); break; }
+    }
   });
+  stPrev.addEventListener("click", prev);
+  stNext.addEventListener("click", next);
+  btnToggle.addEventListener("click", function () { setPlaying(!playing); });
 
-  lbPrev.addEventListener("click", prev);
-  lbNext.addEventListener("click", next);
-  lbClose.addEventListener("click", closeLightbox);
-  lbBackdrop.addEventListener("click", closeLightbox);
+  stage.addEventListener("mouseenter", function () { hovered = true; });
+  stage.addEventListener("mouseleave", function () { hovered = false; restartTimer(); });
 
-  // 触摸滑动支持
-  var touchX = null;
-  lightbox.addEventListener("touchstart", function (e) { touchX = e.touches[0].clientX; }, { passive: true });
-  lightbox.addEventListener("touchend", function (e) {
-    if (touchX === null) return;
-    var dx = e.changedTouches[0].clientX - touchX;
-    if (dx > 50) prev();
-    else if (dx < -50) next();
-    touchX = null;
-  }, { passive: true });
-
-  // 键盘
   document.addEventListener("keydown", function (e) {
-    if (lightbox.hidden) return;
     if (e.key === "ArrowRight") next();
     else if (e.key === "ArrowLeft") prev();
-    else if (e.key === "Escape") closeLightbox();
+    else if (e.key === " ") { e.preventDefault(); setPlaying(!playing); }
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) stopTimer();
+    else if (playing) restartTimer();
   });
 
   // ---- 初始化 ----
   renderStats();
-  renderGrid(currentAlbum);
+  showPhoto(0, true);
 })();
