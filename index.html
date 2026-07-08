@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>悦的photo · 影像集</title>
+<meta name="description" content="精选屏幕截图与游戏瞬间的影像集">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- 顶部装饰光晕 -->
+  <div class="ambient" aria-hidden="true"></div>
+
+  <!-- 首页标题与简介 -->
+  <header class="hero">
+    <div class="hero-inner">
+      <p class="hero-kicker">PHOTO GALLERY</p>
+      <h1 class="hero-title">悦的<span class="accent">photo</span></h1>
+      <p class="hero-sub">精选屏幕截图与游戏瞬间的影像集，<br>翻动每一帧光影，定格每一刻心动。</p>
+      <div class="hero-stats" id="hero-stats"></div>
+    </div>
+  </header>
+
+  <!-- 相册切换 -->
+  <nav class="tabs" id="tabs" aria-label="相册切换">
+    <button class="tab active" data-album="screenshots">
+      <span class="tab-name">桌面截图</span>
+      <span class="tab-count" data-count="screenshots"></span>
+    </button>
+    <button class="tab" data-album="endfield">
+      <span class="tab-name">终末地</span>
+      <span class="tab-count" data-count="endfield"></span>
+    </button>
+    <button class="tab" data-album="zzz">
+      <span class="tab-name">绝区零</span>
+      <span class="tab-count" data-count="zzz"></span>
+    </button>
+  </nav>
+
+  <!-- 图片网格 -->
+  <main class="main">
+    <section class="grid" id="grid" aria-label="图片网格"></section>
+    <div class="grid-hint" id="grid-hint">点击任意图片可进入翻页浏览</div>
+  </main>
+
+  <footer class="footer">
+    <span>悦的photo · 共 <b id="total-count">0</b> 张影像</span>
+  </footer>
+
+  <!-- 单图轮播灯箱（翻页核心） -->
+  <div class="lightbox" id="lightbox" hidden>
+    <div class="lb-backdrop" id="lb-backdrop"></div>
+    <button class="lb-nav lb-prev" id="lb-prev" aria-label="上一张">‹</button>
+    <figure class="lb-stage">
+      <img class="lb-img" id="lb-img" alt="">
+    </figure>
+    <button class="lb-nav lb-next" id="lb-next" aria-label="下一张">›</button>
+    <button class="lb-close" id="lb-close" aria-label="关闭">✕</button>
+    <div class="lb-meta">
+      <span id="lb-index">1</span> / <span id="lb-total">10</span>
+    </div>
+    <div class="lb-caption" id="lb-caption"></div>
+  </div>
+
+  <!-- 数据与脚本 -->
+  <script src="js/data.js"></script>
+  <script src="js/gallery.js"></script>
+</body>
+</html>
